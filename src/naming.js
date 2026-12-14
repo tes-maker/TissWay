@@ -164,13 +164,17 @@ const CAPITALS_THEN_WORDS = /^(\p{Lu}[\p{Lu}'\u2019.-]{2,}(?: \p{Lu}[\p{Lu}'\u20
  * capitals, the name stays as it is, without its separator. */
 export function routeLabel(places, name) {
   const towns = toList(places);
+  const cased = (text) => (isUpper(name) ? frenchCase(text) : text);
   for (const town of towns) {
     const rest = withoutTown(town, name);
-    if (rest !== null) return rest ? `${upperTown(town)} ${rest}` : upperTown(town);
+    if (rest !== null) return rest ? `${upperTown(town)} ${cased(rest)}` : upperTown(town);
   }
-  if (CAPITALS_FIRST.test(name)) return name.replace(CAPITALS_THEN_SEPARATOR, "$1 ");
-  if (!towns.length || towns.some((t) => saysTown(t, name))) return name;
-  return `${upperTown(towns[0])} ${name}`;
+  if (CAPITALS_FIRST.test(name)) {
+    const other = isUpper(name) && capitalsFirst(name);
+    return other ? `${other.place} ${frenchCase(other.rest)}` : name.replace(CAPITALS_THEN_SEPARATOR, "$1 ");
+  }
+  if (!towns.length || towns.some((t) => saysTown(t, name))) return cased(name);
+  return `${upperTown(towns[0])} ${cased(name)}`;
 }
 
 /** The place in capitals a name begins with and what follows it, null if it does not: "CAEN - Gare", "CAEN Chemin Vert", "MEZIDON-CANON: college". */
@@ -203,6 +207,43 @@ export function placeCase(place) {
   return place.trim().split(/(\s+|-)/).map((part) => (/^(?:\s+|-)$/.test(part) ? (part === "-" ? "-" : " ") : word(part))).join("");
 }
 
+// --- names written all in capitals -----------------------------------------------------------------------
+
+const ACRONYMS = new Set(["CAF", "CCI", "CEA", "CES", "CFA", "CHR", "CHS", "CHU", "CPAM", "CREPS", "DDE", "EDF", "EHPAD", "ENS", "ESAT", "IME", "INSA", "IUFM", "IUT", "LEP",
+  "MFR", "MIN", "MJC", "RD", "RER", "RN", "SNCF", "TER", "TGV", "UFR", "ZA", "ZAC", "ZAE", "ZI", "ZUP"]);
+const ROMAN = /^(?=[IVX]{2,}(?:ER)?$)X{0,3}(?:IX|IV|V?I{0,3})(?:ER)?$/;
+
+/** A name without a single lower-case letter, rewritten the French way: "HOTEL DE VILLE" -> "Hotel de Ville", "ST JEAN - L'EGLISE" -> "Saint-Jean - L'Eglise", "ZA DU CLOS" ->
+ * "ZA du Clos". Each part of the name starts with a capital, link words do not take one; acronyms and Roman numerals stay. Its accents are restored apart (settings.fix_accents).
+ * A name already in mixed case is returned unchanged. */
+export function frenchCase(name) {
+  if (!settings.fix_capitals || !isUpper(name)) return name;
+  let first = true;
+  const word = (w, next) => {
+    const elided = /^([DL])(['\u2019])(.+)$/u.exec(w);
+    if (elided) {
+      const article = first ? elided[1] : elided[1].toLowerCase();
+      first = false;
+      return article + elided[2] + word(elided[3], next);
+    }
+    const lower = w.toLowerCase(), start = first;
+    first = false;
+    if (ACRONYMS.has(w) || ROMAN.test(w) || /^(?:\p{L}\.){2,}$/u.test(w)) return w;
+    if (/^\d/.test(w)) return lower; // "1ER" -> "1er"
+    if (lower === "a") return !start && /^\s+\p{L}{2}/u.test(next) ? "à" : "A"; // "Route à ...", "Bâtiment A"
+    return !start && LOWER_WORDS.has(lower) ? lower : capitalized(lower);
+  };
+  const parts = name.split(/([\p{L}\p{N}][\p{L}\p{N}\p{M}.'\u2019]*)/u);
+  return parts.map((part, i) => {
+    if (i % 2) return word(part, parts.slice(i + 1).join(""));
+    if (/\s[-\u2013\u2014]\s|[(\[/,:]/.test(part)) first = true;
+    return part;
+  }).join("")
+    .replace(/(?<![\p{L}\p{N}])(?:St|Saint)(?:\.\s*|\s+|-)(?=\p{Lu})/gu, "Saint-")
+    .replace(/(?<![\p{L}\p{N}])(?:Ste|Sainte)(?:\.\s*|\s+|-)(?=\p{Lu})/gu, "Sainte-")
+    .replace(/(?<![\p{L}\p{N}])Notre Dame(?![\p{L}\p{N}])/gu, "Notre-Dame");
+}
+
 const upperFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const BEFORE = /^(.+?)\s*(?:\s-\s|:|,)\s*(.+)$/u; // "BROUAY - Mairie", "Brouay: Mairie", "Brouay, Mairie"
 const AFTER = /^(.+?)(?:\s+-\s+|,\s*|\s*\()(.+?)\)?$/u; // "Mairie - Brouay", "Mairie, Brouay", "Mairie (Brouay)"
@@ -232,22 +273,25 @@ async function withFormerCommune(name, commune, isDelegated) {
  * name "Brouay Mairie", official_name "THUE ET MUE - Brouay Mairie"), when isDelegated(place, commune) confirms it. */
 export async function stopNames(places, name, isPlace = async () => false, isDelegated = async () => null) {
   const towns = toList(places);
+  const shout = isUpper(name); // judged on the whole name: the "CHU" of "Caen - CHU" alone says nothing
+  const cased = (text) => (shout ? frenchCase(text) : text);
   const named = async (town, rest) => {
     let stop = cleanStopName(rest.replace(/^\(([^()]*)\)$/, "$1")); // "CAEN (Gare)"
     if (town === towns[0]) stop = cleanStopName(await withFormerCommune(stop, town, isDelegated));
+    stop = cased(stop);
     return { name: stop, official_name: `${upperTown(town)} - ${stop}` };
   };
   for (const town of towns) {
     const rest = withoutTown(town, name);
-    if (rest !== null) return rest ? named(town, rest) : { name };
+    if (rest !== null) return rest ? named(town, rest) : { name: cased(name) };
   }
   if (CAPITALS_FIRST.test(name)) {
     const other = capitalsFirst(name);
-    if (!other) return { name };
+    if (!other) return { name: cased(name) };
     if (towns.length && (await isDelegated(other.place, towns[0]))) return named(towns[0], name);
-    return (await isPlace(other.place)) ? named(other.place, other.rest) : { name };
+    return (await isPlace(other.place)) ? named(other.place, other.rest) : { name: cased(name) };
   }
-  if (!towns.length || towns.some((t) => saysTown(t, name))) return { name };
+  if (!towns.length || towns.some((t) => saysTown(t, name))) return { name: cased(name) };
   return named(towns[0], name);
 }
 

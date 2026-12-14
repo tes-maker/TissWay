@@ -39,6 +39,7 @@ export const SCHEMA = [
     { key: "operator", label: "Operator of the line", type: "text", value: "", help: 'Set on the route and route_master relations of the line converted and on its platforms, in place of what its network had. On a shared stop, the operators follow the ref priorities: the first network holding ref comes first (operator=A;B, in the order of network=A;B), and an operator already there stays with the network that owned the stop. Kept for the next conversions: change or empty it for a line with another operator. Empty: operators already mapped are left as they are.' },
   ] },
   { group: "Names", items: [
+    { key: "fix_capitals", label: "Rewrite names in capitals", type: "boolean", value: true, help: 'A stop name all in capitals is written the French way: "HOTEL DE VILLE" gives "Hotel de Ville", "ST JEAN" gives "Saint-Jean". Acronyms (SNCF, ZA, CHU) stay. Accents: see "Restore dropped accents".' },
     { key: "fix_accents", label: "Restore dropped accents", type: "boolean", value: true, help: "From the spelling of nearby OSM platforms, else from Wiktionary in the language of the feed. Every change is listed in the log." },
   ] },
   { group: "Start of the line names", intro: 'What comes before the ref in the names of the relations, by mode of the GTFS line: "Car Nomad" gives "Car Nomad 12: A → B". Empty: the default.', items:
