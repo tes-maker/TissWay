@@ -34,7 +34,7 @@ for (const [town, name, label] of [
   ["Colomby-Anguerny", "Anguerny - Coursanne", "COLOMBY-ANGUERNY Anguerny - Coursanne"],
   ["Feuguerolles-Bully", "Bully", "FEUGUEROLLES-BULLY Bully"],
   ["Carentan-les-Marais", "Carentan", "CARENTAN-LES-MARAIS"],
-  ["Cherbourg-en-Cotentin", "CHERBOURG-GARE", "CHERBOURG-EN-COTENTIN CHERBOURG-GARE"],
+  ["Cherbourg-en-Cotentin", "CHERBOURG-GARE", "CHERBOURG-EN-COTENTIN Cherbourg-Gare"],
   ["Saint-Pierre-en-Auge", "Saint-Pierre-sur-Dives", "SAINT-PIERRE-EN-AUGE Saint-Pierre-sur-Dives"],
   ["Saint-Aubin-lès-Elbeuf", "Elbeuf - Saint-Aubin", "SAINT-AUBIN-LES-ELBEUF Elbeuf - Saint-Aubin"],
   // another place in capitals: a former commune, or just over the boundary
@@ -217,7 +217,7 @@ for (const [places, given, name, official] of [
   ["Mondeville", "Charlotte Corday( Mondeville )", "Charlotte Corday", "MONDEVILLE - Charlotte Corday"],
   ["Mondeville", "Mondeville : Charlotte Corday", "Charlotte Corday", "MONDEVILLE - Charlotte Corday"],
   ["Mondeville", "Charlotte  Corday -", "Charlotte Corday", undefined],
-  ["Mondeville", "MONDEVILLE -", "MONDEVILLE", undefined],
+  ["Mondeville", "MONDEVILLE -", "Mondeville", undefined],
 ]) {
   test(`stopNames after cleaning: ${given}`, async () => {
     const names = await naming.stopNames(places, naming.cleanStopName(given));
@@ -301,3 +301,19 @@ test("accentsFrom takes the accents of the same words, keeping the case", () => 
 });
 
 test("cleanStopName trims", () => assert.equal(naming.cleanStopName("  Gare   Routiere "), "Gare Routiere"));
+
+test("frenchCase: a name all in capitals, the French way", () => {
+  for (const [given, expected] of [["HOTEL DE VILLE", "Hotel de Ville"], ["ÉGLISE", "Église"], ["ST JEAN - L'EGLISE", "Saint-Jean - L'Eglise"], ["PLACE DE L'EGLISE", "Place de l'Eglise"],
+    ["ZA DU CLOS", "ZA du Clos"], ["GARE SNCF", "Gare SNCF"], ["LYCEE LOUIS XIV", "Lycee Louis XIV"], ["NOTRE DAME", "Notre-Dame"], ["BATIMENT A", "Batiment A"],
+    ["ROUTE A LA MER", "Route à la Mer"], ["RUE DU 1ER MAI", "Rue du 1er Mai"], ["MAIRIE (LES PINS)", "Mairie (Les Pins)"], ["Gare SNCF", "Gare SNCF"]]) {
+    assert.equal(naming.frenchCase(given), expected, given);
+    assert.equal(naming.frenchCase(expected), expected, expected); // run again on its result: no change
+  }
+});
+
+test("stopNames and routeLabel: the capitals of the stop are rewritten, not those of the town", async () => {
+  assert.deepEqual(await naming.stopNames("Caen", "CAEN - HOTEL DE VILLE"), { name: "Hotel de Ville", official_name: "CAEN - Hotel de Ville" });
+  assert.deepEqual(await naming.stopNames("Caen", "HOTEL DE VILLE"), { name: "Hotel de Ville", official_name: "CAEN - Hotel de Ville" });
+  assert.equal(naming.routeLabel("Caen", "HOTEL DE VILLE"), "CAEN Hotel de Ville");
+  assert.equal(naming.routeLabel("Lisieux", "CAEN - GARE"), "CAEN Gare");
+});
