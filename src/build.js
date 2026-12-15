@@ -48,12 +48,30 @@ class LineBuilder {
     this.placed = new Map(); // stop_id -> the stop_positions of this stop, one for all the variants on a road
   }
 
-  /** Spot at the stop_position paired with this platform (see stops.pairStopPositions) when the trace goes there, the passage nearest to spot, else null. owner: the platform, or the stop without one. */
+  /** Index of the way from ways[start] passing node nearest along the trace to spot, null if none does or if that passage is further along the trace than bay_road_m:
+   * on a loop, the stop_position of the first stop may only be on the way in, at the end of the trace, and the stops in between would all be put there. */
+  passage(ways, node, start, spot) {
+    const on = ways.flatMap((w, i) => (i >= start && this.obj.get(w).nodes.includes(node) ? [i] : []));
+    if (!on.length) return null;
+    const at = minBy(on, (i) => Math.abs(i - (spot?.wayIndex ?? start)));
+    return !spot || this.lengthBetween(ways, at, spot.wayIndex) <= settings.thresholds.bay_road_m ? at : null;
+  }
+
+  /** Length in metres of the ways strictly between ways[i] and ways[j]. */
+  lengthBetween(ways, i, j) {
+    let m = 0;
+    for (let k = Math.min(i, j) + 1; k < Math.max(i, j); k++) {
+      const nodes = this.obj.get(ways[k]).nodes.map((n) => latlon(this.obj.get(n)));
+      for (let a = 1; a < nodes.length; a++) m += dist(nodes[a - 1], nodes[a]);
+    }
+    return m;
+  }
+
+  /** Spot at the stop_position paired with this platform (see stops.pairStopPositions) when the trace goes there, the passage nearest to spot (see passage), else null. owner: the platform, or the stop without one. */
   pairedSpot(ways, owner, start, spot) {
     const node = this.stops.paired.get(owner);
-    if (!node) return null;
-    const on = ways.flatMap((w, i) => (i >= start && this.obj.get(w).nodes.includes(node) ? [i] : []));
-    return on.length ? makeSpot(minBy(on, (i) => Math.abs(i - (spot?.wayIndex ?? start))), latlon(this.obj.get(node)), 0, { node }) : null;
+    const at = node ? this.passage(ways, node, start, spot) : null;
+    return at === null ? null : makeSpot(at, latlon(this.obj.get(node)), 0, { node });
   }
 
   /** The spot unchanged, or at the stop_position a previous variant has for this stop, rather than a second one next to it. */
@@ -61,8 +79,8 @@ class LineBuilder {
     if (!spot || spot.node) return spot;
     for (const node of this.placed.get(dataId) || []) {
       if (dist(latlon(this.obj.get(node)), spot.pos) > settings.thresholds.stop_position_reuse_m) continue;
-      const at = ways.findIndex((w, i) => i >= start && this.obj.get(w).nodes.includes(node));
-      if (at >= 0) return makeSpot(at, latlon(this.obj.get(node)), spot.distance, { node });
+      const at = this.passage(ways, node, start, spot);
+      if (at !== null) return makeSpot(at, latlon(this.obj.get(node)), spot.distance, { node });
     }
     return spot;
   }
