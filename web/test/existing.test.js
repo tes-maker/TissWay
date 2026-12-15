@@ -133,3 +133,24 @@ test("completeWikis on the objects of the file", () => {
   assert.ok(!("network:wikidata" in obj.get("w1").tags));
   assert.ok(!obj.modified.has("r9")); // objects outside the file are not added to it
 });
+
+test("a loop whose terminus has its stop_position on the way in only: the first stop does not take it, the stops in between keep their own", () => {
+  // a square loop from n1, around and back, then w5 into the bay n9 of the station; ~1.1 km a side
+  const n = (lat, lon, tags = {}) => ({ version: "1", lat, lon, tags });
+  const obj = new Store({ n1: n(49, 1), n2: n(49.01, 1), n3: n(49.01, 1.015), n4: n(49, 1.015), n9: n(49, 0.9996, { public_transport: "stop_position", bus: "yes", name: "Gare" }),
+    w1: { version: "1", tags: { highway: "primary" }, nodes: ["n1", "n2"] }, w2: { version: "1", tags: { highway: "primary" }, nodes: ["n2", "n3"] },
+    w3: { version: "1", tags: { highway: "primary" }, nodes: ["n3", "n4"] }, w4: { version: "1", tags: { highway: "primary" }, nodes: ["n4", "n1"] },
+    w5: { version: "1", tags: { highway: "service" }, nodes: ["n1", "n9"] } });
+  const row = (s, lat, lon) => [s, { stop_id: s, stop_code: "", stop_name: s, wheelchair_boarding: "", platform_code: "", lat, lon, label: s }];
+  const empty = () => new Map([["G", []], ["B", []]]);
+  const stops = new Stops(new Map([row("G", 49.0001, 0.9996), row("B", 49.0101, 1.0075)]), empty(), empty(), new Map(), empty());
+  stops.paired.set("G", "n9");
+  const route = { route_id: "R1", route_short_name: "1", route_color: "", route_text_color: "", mode: "bus" };
+  buildLine(route, [{ direction: "0", seq: ["G", "B", "G"], shape_id: "", trip_id: "t1", ways: ["w1", "w2", "w3", "w4", "w5"] }], obj, stops, NOMAD, new Map(), new Map(), null);
+  const rel = [...obj.modified.values()].find((o) => o.tags?.type === "route");
+  const stopsOf = rel.members.filter(([, role]) => role === "stop").map(([k]) => k);
+  assert.equal(stopsOf.length, 3);
+  assert.equal(stopsOf[2], "n9"); // the last stop, on the way in
+  assert.ok(stopsOf[0] !== "n9" && stopsOf[1] !== "n9" && stopsOf[0] !== stopsOf[1]);
+  assert.deepEqual(rel.members.filter(([, role]) => role === "").map(([k]) => k), ["w1", "w2", "w3", "w4", "w5"]); // the whole loop
+});
