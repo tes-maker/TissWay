@@ -25,7 +25,7 @@ export async function proposeShapes(feed, { network, onProgress = () => {} }) {
   const networks = agencyNetworks(await feed.agency());
   const lines = selectRoutes(await feed.routes(), networks, network);
 
-  onProgress("Relations of the network (Overpass)…");
+  onProgress("Relations of the network (OpenStreetMap)…");
   const relations = await routesIn(zonesAround(stops.map(latlon), PAD_M), settings.modes);
   const osmName = networkFromOsm(network, lines, relations);
   const wanted = new Set([nameKey(network), ...(osmName ? [nameKey(osmName)] : [])]);

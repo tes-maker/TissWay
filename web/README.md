@@ -111,7 +111,8 @@ Everything is called from the browser, so these must allow cross-origin requests
 |---|---|---|
 | [Mobility Database](https://mobilitydatabase.org) | The GTFS archive. `files.mobilitydatabase.org/<id>/latest.zip` is public; with a token, the API also gives the feed's name and its producer URL as a fallback. | Optional |
 | [Valhalla](https://github.com/valhalla/valhalla), `valhalla1.openstreetmap.de` by default | Map-matching, and routing for the GPX tab, one request per second at most. | Optional (`?api_key=`) |
-| [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API), `overpass-api.de` by default | The ways, platforms and relations of OSM, with their versions. | None |
+| [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API), `overpass-api.de` by default | The ways, platforms and relations of OSM, with their versions. A second server, `overpass.openstreetmap.fr`, can be chosen in Settings. | None |
+| [QLever](https://qlever.dev) and the [OSM API](https://wiki.openstreetmap.org/wiki/API_v0.6), if chosen in Settings | The same without Overpass: QLever finds the ids, the OSM API reads these objects. | None |
 | [Nominatim](https://nominatim.org) | Towns and countries, one request per second at most. | None |
 | [Découpage administratif](https://geo.api.gouv.fr/decoupage-administratif), France only | Are capitals at the start of a stop name a commune déléguée of its commune nouvelle? | None |
 | [Wikidata](https://www.wikidata.org) | Driving sides, network entries, Wikipedia pages. | None |
@@ -124,6 +125,15 @@ the Settings page removes them, along with the downloaded feeds.
 These public servers are shared and free. A busy Overpass answers in tens of seconds or with 502 errors: requests are retried
 automatically, and one line can take a few minutes. Lines are converted one at a time, to review each one and spare these servers. A PTNA list of a
 large network asks Nominatim for each terminus, a few minutes the first time.
+
+**Source of the OSM data** (Settings):
+
+| Choice | When |
+|---|---|
+| Overpass (default) | Up to date within minutes, often overloaded. |
+| Overpass, second server | The same queries on the server of OpenStreetMap France. |
+| QLever + OSM API | Both Overpass servers are down. The objects read are up to date, but the search can be a day late: a stop or a relation added since, by you too, is not found and could be created twice. The log says so. |
+| Automatic | These three in this order. A source that fails is left alone for five minutes. |
 
 ## Finding your way in the code
 
@@ -167,9 +177,10 @@ GTFS ──► OSM stops ──► names ──► traces ──► ways ──�
 | `src/existing.js` | Pairing with the relations already in OSM, what is kept of their tags. |
 | `src/splitting.js` | Ways split where routes enter or leave them. |
 | `src/ref_review.js` | Refs and networks of shared platforms, the window before the download. |
-| `src/osm.js` | `Store` (what was read / what changed), Overpass queries, `.osm` reading and writing, GTFS ids corrected on reading. |
+| `src/osm.js` | `Store` (what was read / what changed), OSM readings and the choice of their source, Overpass queries, `.osm` reading and writing, GTFS ids corrected on reading. |
 | `src/detect.js` | What is read from OSM about a feed: tag suffix, stop_id tags, network. |
 | `src/lookup.js` | Nominatim, Wikidata and Wiktionary, and the checks made before believing them. |
+| `src/qlever.js` | The OSM readings of `osm.js` without Overpass: QLever and the OSM API. |
 | `src/net.js` | Every network call: throttling, retries, journal. |
 | `src/settings.js` | Every setting, its default and its description. |
 | `src/geo.js`, `src/util.js` | Local geometry; small helpers and the logger. |

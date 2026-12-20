@@ -111,7 +111,7 @@ export async function runNetworkFix(feed, { network, onProgress = () => {} }) {
   const networks = agencyNetworks(await feed.agency());
   const lines = selectRoutes(await feed.routes(), networks, network);
 
-  onProgress("Relations of the network (Overpass)…");
+  onProgress("Relations of the network (OpenStreetMap)…");
   const relations = await routesIn(zonesAround(stops.map(latlon), PAD_M), settings.modes);
   const osmName = networkFromOsm(network, lines, relations);
   const wanted = new Set([nameKey(network), ...(osmName ? [nameKey(osmName)] : [])]);
@@ -133,12 +133,12 @@ export async function runNetworkFix(feed, { network, onProgress = () => {} }) {
       }
     }
   }
-  onProgress(`The ${roles.size} stops of the network (Overpass)…`);
+  onProgress(`The ${roles.size} stops of the network (OpenStreetMap)…`);
   const objects = new Map(Object.entries(await readObjects(roles.keys())).filter(([key]) => roles.has(key)));
   const lang = await feed.language();
   const names = await nameAll(objects, lang, onProgress);
 
-  onProgress("Stop_positions and platforms (Overpass)…");
+  onProgress("Stop_positions and platforms (OpenStreetMap)…");
   const agrees = (key, { tags }) => (tags.public_transport === "stop_position" && roles.get(key).stop) || (tags.public_transport === "platform" && roles.get(key).platform);
   const unsure = [...objects].filter(([key, o]) => key[0] === "n" && !agrees(key, o)).map(([key]) => key);
   let road = null;

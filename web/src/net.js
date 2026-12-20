@@ -29,7 +29,7 @@ async function throttle(origin, interval) {
 }
 
 /** fetch with throttling (interval: ms between calls to this server) and retries on overload. */
-export async function request(url, init = {}, interval = 0) {
+export async function request(url, init = {}, interval = 0, retries = RETRIES) {
   const label = `${init.method || "GET"} ${redact(url)}`;
   const headers = { ...init.headers };
   // Overpass refuses anonymous scripts; in a browser the User-Agent is the browser's own (and must not be set)
@@ -41,7 +41,7 @@ export async function request(url, init = {}, interval = 0) {
     try {
       response = await fetch(url, { ...init, headers, signal: services.signal ?? undefined });
     } catch (e) {
-      if (e.name === "AbortError" || attempt >= RETRIES) {
+      if (e.name === "AbortError" || attempt >= retries) {
         if (e.name !== "AbortError") log.debug(`${label} -> ${e.message}`);
         throw e.name === "AbortError" ? e : new Error(`${label} : ${e.message} (server unreachable, or cross-origin request refused)`);
       }
@@ -49,7 +49,7 @@ export async function request(url, init = {}, interval = 0) {
       continue;
     }
     log.debug(`${label} -> ${response.status} (${Date.now() - started} ms)`);
-    if (!RETRY_STATUS.has(response.status) || attempt >= RETRIES) return response;
+    if (!RETRY_STATUS.has(response.status) || attempt >= retries) return response;
     const wait = Number(response.headers.get("Retry-After")) * 1000 || services.retry_ms * 2 ** attempt;
     log.debug(`server overloaded, trying again in ${Math.round(wait / 1000)} s`);
     await sleep(Math.min(wait, 60_000));
@@ -125,16 +125,46 @@ export async function valhallaPost(action, payload) {
 // --- Overpass ---------------------------------------------------------------------------------------------
 
 /** Elements of an Overpass QL query (the [out:json] header is added). */
-export async function overpass(query) {
-  const response = await request(services.overpass_url, {
+export async function overpass(query, { url = services.overpass_url, retries } = {}) {
+  const response = await request(url, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: `data=${encodeURIComponent(`[out:json][timeout:180];${query}`)}`,
-  });
+  }, 0, retries);
   if (!response.ok) throw new Error(`Overpass answered ${response.status}`);
-  const data = await response.json();
+  const text = await response.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch { // a server without its database answers 200 with a web page
+    throw new Error(`Overpass: ${/runtime error: [^<\n]*/.exec(text)?.[0].trim() ?? "answer not understood"}`);
+  }
   if (data.remark && !data.elements?.length) throw new Error(`Overpass: ${data.remark}`);
   return data.elements;
+}
+
+// --- QLever and the OSM API (see qlever.js) -----------------------------------------------------------------
+
+/** Rows {variable: value} of a SPARQL query. */
+export async function sparql(query) {
+  const response = await request(services.qlever_url, {
+    method: "POST",
+    headers: { "Content-Type": "application/sparql-query", Accept: "application/sparql-results+json" },
+    body: query,
+  });
+  if (!response.ok) {
+    const { exception } = await response.json().catch(() => ({}));
+    throw new Error(`QLever answered ${response.status}${exception ? `: ${exception.slice(0, 200)}` : ""}`);
+  }
+  return (await response.json()).results.bindings.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v.value])));
+}
+
+/** Elements of a reading of the OSM API, null for an object it does not have (never existed, or deleted). */
+export async function osmApi(path) {
+  const response = await request(`${services.osm_api_url.replace(/\/+$/, "")}/${path}`);
+  if (response.status === 404 || response.status === 410) return null;
+  if (!response.ok) throw new Error(`OSM API answered ${response.status}`);
+  return (await response.json()).elements;
 }
 
 // --- Mobility Database ------------------------------------------------------------------------------------
