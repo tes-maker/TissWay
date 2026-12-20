@@ -73,7 +73,7 @@ export async function runPlatforms(feed, { network, feedId = null, max_m = 30, o
   onProgress("GTFS stops of the network…");
   const stops = await networkStops(feed, network);
   if (!stops.length) throw new Error(`No stop for network "${network}".`);
-  onProgress("OSM platforms (Overpass)…");
+  onProgress("OSM platforms…");
   const osm = await platformsIn(zonesAround(stops.map(latlon), max_m + 50));
   const matches = nearestPairs(stops, osmPlatforms(osm), max_m);
   const suffix = feedId ?? (settings.feed === "auto" ? await feedCodeOf(feed) : settings.feed);

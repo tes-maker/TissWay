@@ -6,10 +6,11 @@
 // - relation: {version, tags, members: [["w123", "role"], ...]}
 // Objects created by the tool have a negative id ("n-12") and no version.
 
-import { overpass } from "./net.js";
+import { overpass, services } from "./net.js";
 import { CODE_IN_ID, NETWORK_KEYS, numberedNetworks, refKeyFor } from "./platforms.js";
+import * as qlever from "./qlever.js";
 import { settings } from "./settings.js";
-import { sameTags, setList, splitTag, unique } from "./util.js";
+import { log, sameTags, setList, splitTag, unique } from "./util.js";
 
 const MEMBER_TYPES = { n: "node", w: "way", r: "relation" };
 const KIND = { node: "n", way: "w", relation: "r" };
@@ -58,7 +59,39 @@ export class Store {
   }
 }
 
-// --- reading from Overpass --------------------------------------------------------------------------------
+// --- reading from OSM -------------------------------------------------------------------------------------
+
+const SOURCES = {
+  overpass: { label: "Overpass", read: (query, _, retries) => overpass(query, { retries }) },
+  overpass_backup: { label: "Overpass, second server", read: (query, _, retries) => overpass(query, { url: services.overpass_backup_url, retries }) },
+  qlever: { label: "QLever + OSM API", read: (_, other) => other() },
+};
+const REST_MS = 5 * 60_000; // a source that failed is left alone this long, when there is another one
+const failedAt = new Map(); // source -> time of its last failure
+let warnedRun; // signal of the run told that QLever is late
+
+/** Elements read from the source chosen in the settings: query is for Overpass, other() reads the same without it (qlever.js). "auto" goes
+ * to the next source when one fails, without insisting. */
+async function readOsm(query, other) {
+  const auto = services.osm_source === "auto";
+  let names = auto ? Object.keys(SOURCES) : [services.osm_source];
+  if (auto) names = names.filter((n, i) => i === names.length - 1 || !(Date.now() - failedAt.get(n) < REST_MS));
+  for (const [i, name] of names.entries()) {
+    const { label, read } = SOURCES[name], last = i === names.length - 1;
+    if (name === "qlever" && warnedRun !== (services.signal ?? null)) {
+      warnedRun = services.signal ?? null;
+      log.warn("OSM is read with QLever, which can be a day late: stops and relations added since, by you too, are not seen and could be created twice (to check in JOSM)");
+    }
+    try {
+      return await read(query, other, last ? undefined : 1);
+    } catch (e) {
+      if (e.name === "AbortError" || last) throw e;
+      failedAt.set(name, Date.now());
+      log.info(`${label} not available (${e.message}): trying ${SOURCES[names[i + 1]].label}`);
+    }
+  }
+}
+
 
 /** {key: object} of Overpass JSON elements. The center of a way (out center) is kept but not written out. */
 const GTFS_ID_KEY = /^gtfs:(?:shape|trip|route|stop)_id(?::|$)/;
@@ -101,27 +134,31 @@ const NOT_ROADS = new Set(["footway", "path", "pedestrian", "platform", "steps",
 const BATCH = 2000; // ids per Overpass query
 const numericIds = (keys, kind) => [...keys].filter((k) => k[0] === kind && !isNew(k)).map((k) => k.slice(1));
 
-async function inBatches(ids, query) {
+/** query(text of the ids) for Overpass, other(ids) without it. */
+async function inBatches(ids, query, other) {
   const out = {};
-  for (let i = 0; i < ids.length; i += BATCH) Object.assign(out, fromOverpass(await overpass(query(ids.slice(i, i + BATCH).join(",")))));
+  for (let i = 0; i < ids.length; i += BATCH) {
+    const batch = ids.slice(i, i + BATCH);
+    Object.assign(out, fromOverpass(await readOsm(query(batch.join(",")), () => other(batch))));
+  }
   return out;
 }
 
 /** The ways with these keys and all their nodes. */
-export const readWays = (keys) => inBatches(numericIds(keys, "w"), (ids) => `way(id:${ids})->.w;.w out meta;node(w.w);out meta;`);
+export const readWays = (keys) => inBatches(numericIds(keys, "w"), (ids) => `way(id:${ids})->.w;.w out meta;node(w.w);out meta;`, qlever.ways);
 
 /** The nodes with these keys. */
-const readNodes = (keys) => inBatches(numericIds(keys, "n"), (ids) => `node(id:${ids});out meta;`);
+const readNodes = (keys) => inBatches(numericIds(keys, "n"), (ids) => `node(id:${ids});out meta;`, qlever.nodes);
 
 /** The nodes and ways with these keys, ways with their center. */
 export async function readObjects(keys) {
   const list = [...keys];
-  return { ...(await readNodes(list)), ...(await inBatches(numericIds(list, "w"), (ids) => `way(id:${ids});out meta center;`)) };
+  return { ...(await readNodes(list)), ...(await inBatches(numericIds(list, "w"), (ids) => `way(id:${ids});out meta center;`, qlever.waysWithCenter)) };
 }
 
 /** Those of these nodes that are on a road: a highway=* other than for people on foot. */
 export async function onRoad(keys) {
-  const ways = await inBatches(numericIds(keys, "n"), (ids) => `node(id:${ids});way(bn)[highway];out body;`);
+  const ways = await inBatches(numericIds(keys, "n"), (ids) => `node(id:${ids});way(bn)[highway];out body;`, qlever.roadsOfNodes);
   const road = Object.values(ways).filter((w) => w.nodes && !NOT_ROADS.has(w.tags.highway));
   const wanted = new Set(keys);
   return new Set(road.flatMap((w) => w.nodes).filter((n) => wanted.has(n)));
@@ -129,12 +166,13 @@ export async function onRoad(keys) {
 
 /** Every relation with one of these nodes or ways as a member, whatever its mode, and their route_masters. */
 export async function relationsOfStops(keys) {
-  const read = (kind, member, type) => inBatches(numericIds(keys, kind), (ids) => `${type}(id:${ids});relation(${member})->.r;.r out body;relation(br.r)[route_master]->.m;.m out body;`);
+  const read = (kind, member, type) => inBatches(numericIds(keys, kind), (ids) => `${type}(id:${ids});relation(${member})->.r;.r out body;relation(br.r)[route_master]->.m;.m out body;`,
+    (ids) => qlever.relationsOf(type, ids));
   return { ...(await read("n", "bn", "node")), ...(await read("w", "bw", "way")) };
 }
 
 /** Relations containing these ways. */
-export const parentRelations = (keys) => inBatches(numericIds(keys, "w"), (ids) => `way(id:${ids});rel(bw);out meta;`);
+export const parentRelations = (keys) => inBatches(numericIds(keys, "w"), (ids) => `way(id:${ids});rel(bw);out meta;`, qlever.parentsOfWays);
 
 const bboxText = (b) => b.map((x) => x.toFixed(6)).join(",");
 
@@ -146,25 +184,27 @@ const perZone = (area, statements) => zonesOf(area).flatMap((z) => statements.ma
 
 /** OSM bus stops and platforms in an area (ways with their center), for stops.matchStops. */
 export const platformsIn = (area) =>
-  overpass(`(${perZone(area, ["node[highway=bus_stop]", "node[public_transport=platform]", "way[public_transport=platform]"])});out meta center;`)
+  readOsm(`(${perZone(area, ["node[highway=bus_stop]", "node[public_transport=platform]", "way[public_transport=platform]"])});out meta center;`, () => qlever.platforms(zonesOf(area)))
     .then(fromOverpass);
 
 /** The stop_positions within radius metres of these points [lat, lon], the roads they are on, and the nodes of these roads. */
 export const stopPositionsAround = (points, radius) => {
   const around = points.map(([lat, lon]) => `node[public_transport=stop_position](around:${radius},${lat},${lon});`).join("");
-  return overpass(`(${around})->.s;.s out meta;way(bn.s)[highway]->.w;.w out meta;node(w.w);out meta;`).then(fromOverpass);
+  return readOsm(`(${around})->.s;.s out meta;way(bn.s)[highway]->.w;.w out meta;node(w.w);out meta;`, () => qlever.stopPositionsAround(points, radius)).then(fromOverpass);
 };
 
 /** {key: object} of the stop_positions of an area, see stops.pairStopPositions. */
-export const stopPositionsIn = (area) => overpass(`(${perZone(area, ["node[public_transport=stop_position]"])});out meta;`).then(fromOverpass);
+export const stopPositionsIn = (area) =>
+  readOsm(`(${perZone(area, ["node[public_transport=stop_position]"])});out meta;`, () => qlever.stopPositions(zonesOf(area))).then(fromOverpass);
 
 /** The roads within radius metres of these points [lat, lon], and their nodes. */
-export const roadsAround = (points, radius) => overpass(`(${points.map(([lat, lon]) => `way[highway](around:${radius},${lat},${lon});`).join("")})->.w;.w out meta;node(w.w);out meta;`).then(fromOverpass);
+export const roadsAround = (points, radius) => readOsm(`(${points.map(([lat, lon]) => `way[highway](around:${radius},${lat},${lon});`).join("")})->.w;.w out meta;node(w.w);out meta;`,
+  () => qlever.roadsAround(points, radius)).then(fromOverpass);
 
 /** Route relations of these modes with a member in an area, and their route masters. */
 export const routesIn = (area, modes) => {
-  const rx = modes.filter((m) => /^\w+$/.test(m)).join("|");
-  return overpass(`(${perZone(area, [`relation[route~"^(${rx})$"]`])})->.r;relation(br.r)[route_master~"^(${rx})$"]->.m;(.r;.m;);out meta;`)
+  const safe = modes.filter((m) => /^\w+$/.test(m)), rx = safe.join("|");
+  return readOsm(`(${perZone(area, [`relation[route~"^(${rx})$"]`])})->.r;relation(br.r)[route_master~"^(${rx})$"]->.m;(.r;.m;);out meta;`, () => qlever.routes(zonesOf(area), safe))
     .then(fromOverpass);
 };
 
@@ -172,8 +212,12 @@ export const routesIn = (area, modes) => {
  * first: Overpass narrows with its tag index before testing every key against the pattern. */
 export const relationsWithFeedCode = (box) => {
   const b = bboxText(box);
-  return overpass(`(${["route", "route_master"].map((t) => `relation[type=${t}][~"^gtfs:route_id:"~"."](${b});`).join("")});out tags;`).then(fromOverpass);
+  return readOsm(`(${["route", "route_master"].map((t) => `relation[type=${t}][~"^gtfs:route_id:"~"."](${b});`).join("")});out tags;`, () => qlever.feedCodes(box)).then(fromOverpass);
 };
+
+/** The elements, as they are answered, of a relation, its members and the members of these. */
+export const readRelation = (id) =>
+  readOsm(`relation(${id})->.r;(.r;relation(r.r);)->.all;.all out body;way(r.all)->.w;.w out body;node(w.w)->.n;.n out skel qt;node(r.all);out body qt;`, () => qlever.relationInFull(id));
 
 /** Nodes of the modified ways that were not read yet (a platform drawn as a way, for instance). */
 export async function completeWayNodes(obj) {

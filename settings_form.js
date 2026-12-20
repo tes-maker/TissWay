@@ -94,7 +94,7 @@ function makeInput(item) {
   const common = { id, name: item.key };
   switch (item.type) {
     case "boolean": return el("input", { ...common, type: "checkbox", role: "switch" });
-    case "select": return el("select", common, ...item.options.map((o) => new Option(o, o)));
+    case "select": return el("select", common, ...item.options.map((o, i) => new Option(item.labels?.[i] ?? o, o)));
     case "json": return el("textarea", { ...common, rows: 5, spellcheck: false, placeholder: "{}" });
     case "number": return el("input", { ...common, type: "number", step: item.step ?? "any", ...(item.min !== undefined ? { min: item.min } : {}), ...(item.max !== undefined ? { max: item.max } : {}) });
     case "secret": {
@@ -155,6 +155,7 @@ function makeRow(item) {
   const reset = el("button", { type: "button", className: "link", hidden: true, textContent: "Reset to default" });
   const error = el("div", { className: "setting-error", role: "alert" });
   const shown = item.type === "boolean" ? (item.value ? "on" : "off")
+    : item.labels ? item.labels[item.options.indexOf(item.value)]
     : item.type === "json" || item.type === "list" ? JSON.stringify(item.value)
       : `${item.value}${item.unit && !item.unit.includes(" ") ? ` ${item.unit}` : ""}`;
   const help = [item.help, item.type === "secret" || shown === "" || shown === "{}" || shown === "[]" ? "" : `Default: ${shown}.`].filter(Boolean).join(" ");

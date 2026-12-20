@@ -91,7 +91,7 @@ export async function runOperatorEdit(feed, { network, routeId, operator, newOpe
   const stops = (await feed.stops()).filter((s) => stopIds.has(s.stop_id));
   if (!stops.length) throw new Error(`No stop for line ${label}.`);
 
-  onProgress("Relations of the line (Overpass)…");
+  onProgress("Relations of the line (OpenStreetMap)…");
   const relations = await routesIn(zonesAround(stops.map(latlon), PAD_M), settings.modes);
   const osmName = networkFromOsm(network, [line], relations);
   const names = [network, ...(osmName ? [osmName] : [])];
@@ -107,7 +107,7 @@ export async function runOperatorEdit(feed, { network, routeId, operator, newOpe
     }
   }
   const anyStop = targets.platforms || targets.stops;
-  onProgress(`The ${roles.size} stops of the line (Overpass)…`);
+  onProgress(`The ${roles.size} stops of the line (OpenStreetMap)…`);
   const objects = anyStop ? await readObjects(roles.keys()) : {};
   const missing = anyStop ? [...roles.keys()].filter((key) => !objects[key]) : [];
   if (missing.length) log.warn(`${stopCount(missing.length)} of the relations not found in OSM, left out: ${missing.join(", ")}`);
@@ -116,7 +116,7 @@ export async function runOperatorEdit(feed, { network, routeId, operator, newOpe
 
   // what the other lines hold is read from the stops themselves: every line calling at them, not only those around the GTFS stops or of the modes generated
   const readOthers = removed.length && stopKeys.length;
-  if (readOthers) onProgress("Other lines of the stops (Overpass)…");
+  if (readOthers) onProgress("Other lines of the stops (OpenStreetMap)…");
   const others = readOthers ? otherLinesOfStops(await relationsOfStops(stopKeys), new Set(routes)) : new Map();
 
   const obj = new Store();

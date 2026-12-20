@@ -114,7 +114,7 @@ async function mapLines(feed, routes, trips, stops, networks, existing, onProgre
   let roads = {}, done = 0;
   for (const [route, found] of pending) {
     const label = route.route_short_name || route.route_id;
-    onProgress(`Existing traces of line ${label} (Overpass)…`);
+    onProgress(`Existing traces of line ${label} (OpenStreetMap)…`);
     const network = (networks[route.agency_id] || { network: route.agency_id || "GTFS" }).network;
     const { kept, roads: read } = await keepTraces(route, found, network, existing, stops);
     keptOf.set(route, kept);
@@ -309,7 +309,7 @@ async function readRoads(variants, stops, osmStops, known) {
 /** Existing relations of the area, feed code and network tags. existing: null if the relations are not to be updated. */
 async function readExisting({ feed, allNetworks, routes, agency, box, country, lang, detected, onProgress }) {
   if (!settings.update_existing && !settings.network_auto && settings.feed !== "auto") return { existing: null, networks: allNetworks };
-  onProgress("Existing relations (Overpass)…");
+  onProgress("Existing relations (OpenStreetMap)…");
   const relations = await routesIn(box, settings.modes);
   const existing = new ExistingRoutes(relations);
   existing.feedRouteIds = new Set((await feed.routes()).map((r) => r.route_id));
@@ -343,7 +343,7 @@ export async function runRoutes(feed, { network = null, ref = null, onProgress =
   const country = settings.driving_side === "auto" || settings.network_auto ? await lookup.countryAt(...latlon(known.get(used[0])), lang) : null;
   await detectDrivingSide(country, detected);
 
-  onProgress("OSM platforms (Overpass)…");
+  onProgress("OSM platforms…");
   const box = zonesAround(used.map((id) => latlon(known.get(id))), PAD_M);
   const osmStops = await platformsIn(box);
   const stops = await prepareStops(feed, selection, box, osmStops, detected);
@@ -355,7 +355,7 @@ export async function runRoutes(feed, { network = null, ref = null, onProgress =
   const { lines, roads } = await mapLines(feed, routes, trips, stops, networks, existing, onProgress);
   if (!lines.length) throw new Error("No line could be matched on the roads: see the log.");
 
-  onProgress("OSM ways (Overpass)…");
+  onProgress("OSM ways…");
   const variants = lines.flatMap(([, vs]) => vs);
   const obj = new Store(await readRoads(variants, stops, osmStops, roads));
 

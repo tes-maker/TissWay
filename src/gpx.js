@@ -13,8 +13,8 @@
 import { decodePolyline, dist, distancesToPolyline, interpolate, pathLength, xy } from "./geo.js";
 import { chunks } from "./matching.js";
 import { slug } from "./naming.js";
-import { overpass, services, valhallaPost, valhallaReady } from "./net.js";
-import { Store, completeWayNodes, newKey, readWays, writeOsm } from "./osm.js";
+import { services, valhallaPost, valhallaReady } from "./net.js";
+import { Store, completeWayNodes, newKey, readRelation, readWays, writeOsm } from "./osm.js";
 import { splitWays } from "./splitting.js";
 import { dedupe, log } from "./util.js";
 
@@ -431,7 +431,7 @@ export async function runGpx(text, { profile: key = "bicycle", adapt = true, nam
     log.info(changed ? `${changed} of ${pieces} piece(s) of the path moved onto ways better suited to the profile ${profile.label}` : "The path already suits the profile: nothing changed");
   }
 
-  onProgress("OSM ways (Overpass)…");
+  onProgress("OSM ways…");
   let { ways } = match;
   const roads = await readWays(new Set(ways));
   const before = ways.length;
@@ -524,8 +524,8 @@ function stopsOf(route) {
 export async function relationToGpx(text, { onProgress = () => {} } = {}) {
   const id = relationId(text);
   if (!id) throw new Error("Enter the id of an OSM relation, or a link to it.");
-  onProgress(`Relation ${id} (Overpass)…`);
-  const elements = await overpass(`relation(${id})->.r;(.r;relation(r.r);)->.all;.all out body;way(r.all)->.w;.w out body;node(w.w)->.n;.n out skel qt;node(r.all);out body qt;`);
+  onProgress(`Relation ${id} (OpenStreetMap)…`);
+  const elements = await readRelation(id);
   const of = { node: new Map(), way: new Map(), relation: new Map() };
   for (const e of elements) of[e.type].set(e.id, e);
   const top = of.relation.get(Number(id));
