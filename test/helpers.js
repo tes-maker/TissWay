@@ -2,10 +2,12 @@
 import assert from "node:assert/strict";
 import { beforeEach } from "node:test";
 import { deflateRawSync } from "node:zlib";
-import { configure } from "../src/settings.js";
+import { ITEMS, configure } from "../src/settings.js";
 import { log } from "../src/util.js";
 
 log.sink = () => {}; // silent journal
+// the tests answer for Overpass: a failure they simulate must not go on to the other sources (sources.test.js chooses its own)
+ITEMS.find((i) => i.key === "services.osm_source").value = "overpass";
 beforeEach(() => configure());
 
 export const approx = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b} (± ${tol})`);

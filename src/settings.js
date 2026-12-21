@@ -16,7 +16,7 @@ export const SCHEMA = [
     { key: "services.valhalla_url", label: "Valhalla server", type: "url", value: "https://valhalla1.openstreetmap.de", help: "Map-matching." },
     { key: "services.valhalla_key", label: "Valhalla API key", type: "secret", value: "", help: "Optional, sent as ?api_key= (private or commercial servers)." },
     { key: "services.valhalla_interval_ms", label: "Delay between Valhalla calls", type: "number", unit: "ms", value: 1100, min: 0, help: "The public FOSSGIS server asks for at most one request per second." },
-    { key: "services.osm_source", label: "Source of the OSM data", type: "select", value: "overpass", options: ["overpass", "overpass_backup", "qlever", "auto"],
+    { key: "services.osm_source", label: "Source of the OSM data", type: "select", value: "auto", options: ["overpass", "overpass_backup", "qlever", "auto"],
       labels: ["Overpass", "Overpass, second server", "QLever + OSM API", "Automatic: the first that answers"],
       help: "Ways, platforms and relations of OpenStreetMap. QLever + OSM API does without Overpass, but can miss what was added to OSM in the last day or so, your own uploads included. Automatic tries them in this order." },
     { key: "services.overpass_url", label: "Overpass server", type: "url", value: "https://overpass-api.de/api/interpreter", help: "Often overloaded at busy hours." },

@@ -136,10 +136,10 @@ large network asks Nominatim for each terminus, a few minutes the first time.
 
 | Choice | When |
 |---|---|
-| Overpass (default) | Up to date within minutes, often overloaded. |
+| Overpass | Up to date within minutes, often overloaded. |
 | Overpass, second server | The same queries on the server of OpenStreetMap France. |
 | QLever + OSM API | Both Overpass servers are down. The objects read are up to date, but the search can be a day late: a stop or a relation added since, by you too, is not found and could be created twice. The log says so. |
-| Automatic | These three in this order. A source that fails is left alone for five minutes. |
+| Automatic (default) | These three in this order. A source that fails is left alone for five minutes. |
 
 ## Finding your way in the code
 
