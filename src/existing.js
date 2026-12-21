@@ -1,8 +1,9 @@
 // Existing OSM route relations: a line already mapped is updated in place rather than duplicated.
 //
 // For each line:
-// - candidates: existing route relations of the same mode whose gtfs:route_id* is the GTFS route_id, or whose ref is the
-//   line's ref and whose network, if any, is one of the line's;
+// - candidates: existing route relations of the same mode whose gtfs:route_id* is the GTFS route_id, or, when their network, if any,
+//   is one of the line's: whose ref is the line's (refKey: "05" is "5", "C-R" is "C<>R"), or whose gtfs:route_id* is the code of the
+//   line in a NeTEx route_id, as an older feed of the network gave it ("05" for "ATOUMOD035:Line:05:LOC");
 // - each generated variant is paired with its most similar candidate, one to one, best pairs first (see similarity).
 //   Pairs scoring below settings.existing_min_similarity are not made;
 // - a paired relation keeps its id, its history and the tags this tool does not manage: its members are replaced by the
@@ -24,6 +25,12 @@ const values = (tags, prefix) => new Set(Object.entries(tags).filter(([k]) => k.
   .flatMap(([, v]) => splitTag(v)));
 
 const norm = (value) => (value || "").trim().split(/\s+/).join(" ").toLowerCase();
+
+/** A ref as it is compared: case, spaces and punctuation aside, numbers without their leading zeros ("05" is "5", "C-R" is "C<>R"). */
+export const refKey = (value) => norm(value).replace(/[^\p{L}\p{N}]+/gu, "").replace(/(^|\D)0+(?=\d)/g, "$1");
+
+/** Code of the line in a NeTEx route_id ("ATOUMOD035:Line:05:LOC" -> "05"), or null. */
+const LINE_CODE = /(?:^|:)Line:([^:]+)(?::|$)/;
 
 /** Member keys whose role starts with one of kinds ("" = travelled ways), in order, without repeats. */
 function memberRefs(members, kinds) {
@@ -126,11 +133,15 @@ export class ExistingRoutes {
 
   static sameLine(tags, modeKey, mode, ref, network, routeId) {
     if (tags[modeKey] !== mode) return false;
-    if (routeId && values(tags, "gtfs:route_id").has(routeId)) return true;
+    const ids = values(tags, "gtfs:route_id");
+    if (routeId && ids.has(routeId)) return true;
     const theirs = Object.entries(tags)
       .filter(([k]) => k === "network" || (k.startsWith("network:") && /^\d+$/.test(k.split(":").at(-1))))
       .flatMap(([, v]) => v.split(";").map(norm));
-    return Boolean(ref) && norm(tags.ref) === norm(ref) && (!theirs.length || theirs.includes(norm(network)));
+    if (theirs.length && !theirs.includes(norm(network))) return false;
+    const code = LINE_CODE.exec(routeId ?? "")?.[1];
+    if (code && ids.has(code)) return true; // the id an older feed of the network gave the line
+    return Boolean(refKey(ref)) && refKey(tags.ref) === refKey(ref);
   }
 
   /** gtfs:route_id of a route_master: the id of this line, after those it holds already that are still in the feed (feedRouteIds). */
@@ -151,7 +162,7 @@ export class ExistingRoutes {
     if (!ref) return [];
     return Object.entries(this.routes).filter(([k, o]) => {
       const t = o.tags;
-      return !this.claimed.has(k) && t.route === mode && norm(t.ref) === norm(ref) && norm(t.network) !== "" && norm(t.network) !== norm(network)
+      return !this.claimed.has(k) && t.route === mode && refKey(t.ref) === refKey(ref) && norm(t.network) !== "" && norm(t.network) !== norm(network)
         && Math.max(...drafts.map(([m, tg]) => similarity(m, tg, o))) >= settings.existing_min_similarity;
     }).map(([k]) => k);
   }

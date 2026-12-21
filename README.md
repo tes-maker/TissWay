@@ -27,6 +27,12 @@ npm test      # node --test, no install needed. Node >= 20.
 | (bottom of Settings) Check the shape_ids of a network | `.osm` replacing the obsolete `gtfs:shape_id:*` of a network's relations already in OSM with the shape of the trips listed in their `ref_trips` in this feed. You see the list (old → new) and tick the relations to change; those without a `ref_trips` trip in the feed are only reported. |
 | (bottom of Settings) Correct a whole network | `.osm` putting the stops and relation names already mapped for a network in the form of this site, without changing a trace. |
 
+**Lines already in OSM.** When a network is chosen, the list of its lines says which ones OSM already has, with a link to the relation
+(its route_master, else its first route) and the number of routes. They are found as a conversion finds them to update them: their
+route_id in `gtfs:route_id`, else, in their network (under its OSM name too), their ref written in any way (`05` is `5`, `C-R` is `C<>R`)
+or the code an older feed gave the line (`05` for `ATOUMOD035:Line:05:LOC`). A conversion pairs them the same way, so these lines are updated, not duplicated. Read once per network; "Check again"
+after an upload.
+
 Nothing is ever uploaded to OSM: the file goes through a human, in JOSM.
 
 ## No local data
@@ -188,6 +194,7 @@ GTFS ──► OSM stops ──► names ──► traces ──► ways ──�
 | `src/ptna.js` | Output: the PTNA list. |
 | `src/via.js` | Output: "via" added to an `.osm` file. |
 | `src/network_fix.js` | Output: the correction of a whole network. |
+| `src/mapped.js` | Which lines of a network are already in OSM, shown in the list of lines. |
 | `src/gpx.js` | Output: a walking or cycling route from a GPX track, and an OSM relation as a GPX (GPX tab). |
 
 ### Where to change what

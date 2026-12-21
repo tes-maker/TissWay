@@ -9,8 +9,8 @@
 // On a platform shared by several networks, operator=a;b follows network=a;b: an operator changed keeps its place, one added comes first when the network of the line does, else last.
 
 import { networkFromOsm } from "./detect.js";
-import { ExistingRoutes } from "./existing.js";
 import { latlon, zonesAround } from "./geo.js";
+import { relationsOfLine } from "./mapped.js";
 import { nameKey, slug } from "./naming.js";
 import { Store, completeWayNodes, readObjects, relationsOfStops, routesIn, writeOsm } from "./osm.js";
 import { settings } from "./settings.js";
@@ -33,17 +33,6 @@ export function withOperators(value, { add = [], remove = [], first = false } = 
   const kept = (list) => list.filter((v) => !remove.includes(v));
   const list = at >= 0 ? [...kept(current.slice(0, at)), ...fresh, ...kept(current.slice(at))] : first ? [...fresh, ...current] : [...current, ...fresh];
   return list.length ? list.join(";") : undefined;
-}
-
-/** {route relations, route_masters} of the line in OSM, keys of relations. */
-function relationsOfLine(relations, line, names) {
-  const existing = new ExistingRoutes(relations);
-  const routes = unique(names.flatMap((name) => existing.candidates(line.mode, line.route_short_name, name, line.route_id)));
-  const masters = new Set(routes.flatMap((k) => existing.parents.get(k) ?? []));
-  for (const [k, o] of Object.entries(existing.masters)) {
-    if (names.some((name) => ExistingRoutes.sameLine(o.tags, "route_master", line.mode, line.route_short_name, name, line.route_id))) masters.add(k);
-  }
-  return { routes, masters: [...masters] };
 }
 
 /** The other lines of each stop: stop key -> [Set of the operators of a route relation that is not one of own, on it or on its route_masters]. */
