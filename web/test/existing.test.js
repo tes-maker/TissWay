@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { approx } from "./helpers.js";
 import { buildLine } from "../src/build.js";
-import { ExistingRoutes, joinIds, mergeTags, networkWikis, sameDirection, similarity } from "../src/existing.js";
+import { ExistingRoutes, joinIds, refKey, mergeTags, networkWikis, sameDirection, similarity } from "../src/existing.js";
 import { Store } from "../src/osm.js";
 import { completeWikis, withWikis } from "../src/pipeline.js";
 import { settings } from "../src/settings.js";
@@ -69,6 +69,23 @@ test("gtfs ids: several values with ;, within what OSM allows, and those no long
 test("route_id matches whatever the ref", () => {
   const existing = new ExistingRoutes({ r1: relation(NORTH, { ref: "1 EXPRESS", "gtfs:route_id": "R1" }) });
   assert.deepEqual(existing.candidates("bus", "1EX", "Nomad", "R1"), ["r1"]);
+});
+
+test("a line mapped from an older feed: its ref written otherwise, or its code as route_id; never in another network", () => {
+  const existing = new ExistingRoutes({
+    r1: relation(NORTH, { ref: "05", network: "Cap Cotentin", "gtfs:route_id": "05" }),
+    r2: relation(NORTH, { ref: "C-R", network: "Cap Cotentin" }),
+    r3: relation(NORTH, { ref: "FER", network: "Cap Cotentin", "gtfs:route_id": "FER" }),
+    r4: relation(NORTH, { ref: "FER", network: "Other", "gtfs:route_id": "FER" }),
+    r5: relation(NORTH, { ref: "50", network: "Cap Cotentin" }),
+    r6: relation(NORTH, { ref: "A01" }),
+  });
+  assert.deepEqual(existing.candidates("bus", "5", "Cap Cotentin", "ATOUMOD035:Line:05:LOC"), ["r1"]);
+  assert.deepEqual(existing.candidates("bus", "C<>R", "Cap Cotentin", "ATOUMOD035:Line:CxxR:LOC"), ["r2"]);
+  assert.deepEqual(existing.candidates("bus", "FERRY", "Cap Cotentin", "ATOUMOD035:Line:FER:LOC"), ["r3"]);
+  assert.deepEqual(existing.candidates("bus", "A1", "Cap Cotentin", "X"), ["r6"]);
+  assert.deepEqual(existing.candidates("bus", "-", "Cap Cotentin", "X"), []);
+  assert.deepEqual(["05", "C-R", "C<>R", "1 a", "A01", "10", "100"].map(refKey), ["5", "cr", "cr", "1a", "a1", "10", "100"]);
 });
 
 test("buildLine updates the existing relations", () => {

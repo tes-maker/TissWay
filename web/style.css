@@ -164,7 +164,10 @@ button.red:hover:not(:disabled) { background: var(--error); filter: brightness(.
 .line:hover { background: var(--sunken); }
 .line:has(input:checked) { background: var(--accent-soft); }
 .badge { flex: none; min-width: 44px; padding: 1px 7px; text-align: center; border-radius: 6px; background: var(--sunken); border: 1px solid var(--line); font-weight: 700; font-size: .82rem; overflow-wrap: anywhere; }
-.line span:last-child { color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
+.line .long-name { flex: 1; color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
+.in-osm { flex: none; font-size: .8rem; white-space: nowrap; color: var(--muted); }
+a.in-osm { color: var(--good, var(--accent)); font-weight: 700; }
+#lines-osm:empty { display: none; }
 .more summary { cursor: pointer; font-weight: 700; font-size: .92rem; }
 .more[open] { display: grid; gap: 12px; }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }

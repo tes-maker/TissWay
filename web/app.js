@@ -5,6 +5,7 @@ import { applySettings, el, fitSecrets, initSettings, modifiedCount, setOption }
 import { PROFILES, parseGpx, relationId, relationToGpx, runGpx } from "./src/gpx.js";
 import { Feed } from "./src/gtfs.js";
 import { lineToGpx } from "./src/gtfs_gpx.js";
+import { mappedLines } from "./src/mapped.js";
 import { agencyNetworks, slug } from "./src/naming.js";
 import { clearCaches, downloadGtfs, feedUrls, services } from "./src/net.js";
 import { runRoutes } from "./src/pipeline.js";
@@ -392,6 +393,7 @@ async function showNetworks() {
   select.disabled = !names.length;
   showFixNetworks();
   showLines();
+  checkMapped();
 }
 
 /** The networks of the feed for the correction of a whole network (Settings), the one of the converter first selected. */
@@ -435,12 +437,80 @@ function lineRow(r) {
     badge.style.borderColor = `#${r.route_color}`;
     badge.style.color = HEX.test(r.route_text_color) ? `#${r.route_text_color}` : "#000";
   }
-  label.append(el("input", { type: "checkbox", role: "switch", value: r.route_id, checked: r.route_id === state.line }), badge, el("span", { textContent: r.route_long_name }));
+  label.append(el("input", { type: "checkbox", role: "switch", value: r.route_id, checked: r.route_id === state.line }), badge, el("span", { className: "long-name", textContent: r.route_long_name }), osmState(r));
   return label;
+}
+
+// --- lines already in OSM ---------------------------------------------------------------------------------
+
+const OSM_RELATION = "https://www.openstreetmap.org/relation/";
+const mapping = { key: null, lines: null, osmName: null, error: "" }; // key: feed, network and modes shown, checked or being checked
+const mappedOf = new WeakMap(); // feed -> Map "network|modes" -> {lines, osmName}: a network already checked is not read again
+
+/** What OSM has of a line, at the end of its row: a link to its route_master (else its first route), or "Not in OSM". */
+function osmState(r) {
+  const found = mapping.lines?.get(r.route_id);
+  if (!found) return el("span", { className: "in-osm" });
+  const { routes, masters } = found;
+  if (!routes.length && !masters.length) return el("span", { className: "in-osm", textContent: "Not in OSM" });
+  const target = masters[0] ?? routes[0];
+  const link = el("a", { className: "in-osm", href: `${OSM_RELATION}${target.key.slice(1)}`, target: "_blank", rel: "noopener",
+    textContent: `In OSM · ${routes.length} route${routes.length === 1 ? "" : "s"}`,
+    title: [...masters.map((m) => `route_master ${m.key}: ${m.name}`), ...routes.map((m) => `${m.key}: ${m.name}`)].join("\n") });
+  link.addEventListener("click", (e) => e.stopPropagation()); // opens the relation, does not turn the line on
+  return link;
+}
+
+/** The line under the list: how many are in OSM, or what is going on. */
+function showMappingStatus() {
+  const status = $("lines-osm");
+  if (mapping.error) {
+    status.replaceChildren(`Lines already in OSM not known: ${mapping.error} `, recheckButton());
+  } else if (mapping.lines) {
+    const all = networkRoutes().filter((r) => mapping.lines.has(r.route_id));
+    const done = all.filter((r) => mapping.lines.get(r.route_id).routes.length || mapping.lines.get(r.route_id).masters.length).length;
+    status.replaceChildren(`${done} of ${all.length} line${all.length === 1 ? "" : "s"} already in OSM${mapping.osmName ? ` (network=${mapping.osmName})` : ""}. `, recheckButton());
+  } else status.textContent = mapping.key ? "Looking for the lines already in OSM…" : "";
+}
+
+const recheckButton = () => {
+  const button = el("button", { type: "button", className: "link", textContent: "Check again" });
+  button.addEventListener("click", () => checkMapped(true));
+  return button;
+};
+
+/** Read from OSM which lines of the selected network are mapped, once per feed and network unless again. Never in the way of a run: it waits
+ * for none, and a run cancelled stops it too. */
+async function checkMapped(again = false) {
+  const network = $("network").value, feed = state.feed, modes = settings.modes.join();
+  const key = feed && network ? [feed, network, modes] : null;
+  if (!key) {
+    Object.assign(mapping, { key: null, lines: null, error: "" });
+    return showMappingStatus();
+  }
+  if (!again && mapping.key?.[0] === feed && mapping.key[1] === network && mapping.key[2] === modes) return;
+  if (!mappedOf.has(feed)) mappedOf.set(feed, new Map());
+  const known = mappedOf.get(feed), id = `${network}|${modes}`;
+  Object.assign(mapping, { key, lines: null, osmName: null, error: "" }, again ? {} : known.get(id));
+  showLines();
+  if (mapping.lines) return;
+  try {
+    const { lines, osmName } = await mappedLines(feed, network);
+    known.set(id, { lines, osmName });
+    if (mapping.key !== key) return; // another network chosen meanwhile
+    Object.assign(mapping, { lines, osmName });
+    log.info(`Network ${network}: ${[...lines.values()].filter((l) => l.routes.length || l.masters.length).length} of ${lines.size} line(s) already in OSM`);
+  } catch (e) {
+    if (mapping.key !== key) return;
+    mapping.error = e.name === "AbortError" ? "cancelled." : e.message;
+    log.warn(`Lines already in OSM not known (${mapping.error})`);
+  }
+  showLines();
 }
 
 function showLines() {
   $("lines").replaceChildren(...sortedBy(visibleRoutes(), refKey).map(lineRow));
+  showMappingStatus();
   refreshConvert();
 }
 
@@ -808,6 +878,7 @@ function wire() {
     state.line = null;
     $("line-filter").value = "";
     showLines();
+    checkMapped();
   });
   $("line-filter").addEventListener("input", showLines);
   // one line at a time: turning one on turns the other off
